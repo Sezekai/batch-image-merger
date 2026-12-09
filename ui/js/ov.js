@@ -1,6 +1,6 @@
 // ---------- Overlay tab ----------
 const OV = { view: null, sel: null, tool: 'move', mode: 'normal', showMask: false, busy: new Map(), comp: new Map(), prev: new Map(), raf: 0, pp: null };
-const OVTOOLS = { move: ['V', 'Move / resize'], erase: ['E', 'Erase brush'], restore: ['R', 'Restore brush'], lasso: ['X', 'Erase by drawing around'] };
+const OVTOOLS = { move: ['V', 'Move / resize'], erase: ['E', 'Erase brush'], restore: ['R', 'Restore brush'], lasso: ['X', 'Area: draw round what to erase or restore'] };
 const G2 = BIMGeom;
 
 function ovState(set) { if (!set.ov) set.ov = { base: null, layers: [] }; return set.ov; }
@@ -11,7 +11,17 @@ function ovSync(set) {
   const ov = ovState(set), files = ovImages(set).map((i) => i.file);
   if (ov.base && !files.includes(ov.base)) ov.base = null;
   ov.layers = ov.layers.filter((l) => files.includes(l.file) && l.file !== ov.base);
+  // "hidden" layers from before are now pictures left out of the merge
+  for (const l of ov.layers) if (l.visible === false) { const it = ovItem(set, l.file); if (it) it.ex = true; l.visible = true; }
   for (const f of files) if (f !== ov.base && ov.base && !ov.layers.some((l) => l.file === f)) ov.layers.push({ file: f, m: null, status: 'pending', opacity: 1, visible: true, locked: false, color: null, feather: null, ops: [] });
+}
+// a close-up is in the merge unless you've left it out
+const ovIn = (set, l) => { const it = ovItem(set, l.file); return !!it && !it.ex; };
+function ovInclude(set, l, on) {
+  const it = ovItem(set, l.file); if (!it) return;
+  change(set.id, on ? 'Put a close-up back' : 'Leave a close-up out', () => (it.ex = !on));
+  if (on) ovEnsure(set);
+  ovDraw(); drawPanel(); drawSets();
 }
 const ovSel = (set) => ovState(set).layers.find((l) => l.file === OV.sel) || null;
 function ovBusy(set, msg) { if (msg) OV.busy.set(set.id, msg); else OV.busy.delete(set.id); }
@@ -33,7 +43,7 @@ async function ovEnsure(set) {
   const imgs = ovImages(set);
   if (imgs.length < 1) return;
   ovSync(set);
-  if (ov.base && !ov.layers.some((l) => l.status === 'pending')) return;
+  if (ov.base && !ov.layers.some((l) => l.status === 'pending' && ovIn(set, l))) return;
   OVRUN.add(set.id);
   let stop = false;
   const needBase = !ov.base && imgs.length > 1;
@@ -51,7 +61,7 @@ async function ovEnsure(set) {
       ovSync(set); saveProject(); ovSoon();
     }
     ovSync(set);
-    todo = ov.layers.filter((l) => l.status === 'pending');
+    todo = ov.layers.filter((l) => l.status === 'pending' && ovIn(set, l));
     const step0 = needBase ? 1 : 0;
     job.update({ total: todo.length + step0, done: step0, extra: '' });
     for (const l of todo) {
@@ -82,7 +92,7 @@ async function ovAlignLayer(set, l, undoable) {
     if (r.ok) Object.assign(l, { m: r.m, status: 'ok', conf: r.conf, inliers: r.inliers, reason: null });
     else Object.assign(l, { m: l.m || ovDefaultM(set, l), status: 'failed', conf: 0, reason: r.reason });
   };
-  if (undoable) change(set.id, 'Line up again', apply); else { apply(); dirtyStatus(set.id); }
+  if (undoable) change('ov:' + set.id, 'Line up again', apply); else { apply(); dirtyStatus(set.id); }
   if (!r.ok) toast(`${l.file}: couldn't find matching details. Line it up by hand or with points.`, 4500);
   return r;
 }
@@ -101,7 +111,7 @@ const ovFeather = (l, e) => (l.feather == null ? +e.ovFeather || 0 : +l.feather)
 function ovJob(set) {
   const e = eff(set), ov = ovState(set), b = ov.base && ovItem(set, ov.base);
   if (!b) return { setId: set.id, kind: 'overlay', empty: true, dir: set.path, settings: e, payload: {}, size: { W: 1, H: 1 } };
-  const layers = ov.layers.filter((l) => l.visible !== false && l.m).map((l) => { const it = ovItem(set, l.file); return { file: joinPath(set.path, l.file), w: it.w, h: it.h, mtime: it.mtime, m: l.m, opacity: l.opacity ?? 1, gains: ovColourOn(l, e) ? l.gains || null : null, feather: ovFeather(l, e), ops: l.ops || [] }; });
+  const layers = ov.layers.filter((l) => ovIn(set, l) && l.m).map((l) => { const it = ovItem(set, l.file); return { file: joinPath(set.path, l.file), w: it.w, h: it.h, mtime: it.mtime, m: l.m, opacity: l.opacity ?? 1, gains: ovColourOn(l, e) ? l.gains || null : null, feather: ovFeather(l, e), ops: l.ops || [] }; });
   const k = G2.ovOutScale(e, b, layers);
   return { setId: set.id, kind: 'overlay', dir: set.path, settings: e, manualName: set.manualName || '', firstName: b.file, count: layers.length + 1, layoutLabel: 'overlay', prevOut: set.exported && set.exported.path,
     payload: { base: { file: joinPath(set.path, b.file), w: b.w, h: b.h }, layers, k }, size: { W: Math.round(b.w * k), H: Math.round(b.h * k) } };
@@ -109,7 +119,7 @@ function ovJob(set) {
 async function ovPrepare(set) {
   await ovEnsure(set);
   const e = eff(set);
-  for (const l of ovState(set).layers) if (l.m && l.visible !== false && ovColourOn(l, e)) await ovGainsFor(set, l);
+  for (const l of ovState(set).layers) if (l.m && ovIn(set, l) && ovColourOn(l, e)) await ovGainsFor(set, l);
 }
 
 // ---------- drawing ----------
@@ -129,11 +139,12 @@ function ovPreview(set, it, max) {
   if (!OV.prev.has(k)) OV.prev.set(k, api.engine('preview', { file: joinPath(set.path, it.file), size: it.size, mtime: it.mtime, max }).then((r) => ({ ...r, url: api.fileUrl(r.path) })).catch((err) => { OV.prev.delete(k); throw err; }));
   return OV.prev.get(k);
 }
-const loadImg = (url) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; });
+const loadImg = (url) => new Promise((res, rej) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = rej; im.src = url; });
 
 function ovDraw() {
   const set = curSet();
   if (!OV.view) ovInit();
+  if (set) for (const k of [...OV.comp.keys()]) if (!k.endsWith('|' + set.id)) OV.comp.delete(k); // only the set you're on is kept
   const wrap = $('#ovwrap'), world = $('.world', wrap), em = $('#ovempty');
   ovBar(set);
   const b = set && ovState(set).base && ovItem(set, ovState(set).base);
@@ -168,7 +179,7 @@ function ovDraw() {
     else { el = document.createElement('div'); el.className = 'ovlayer'; el.dataset.file = l.file; el.innerHTML = '<svg class="lsvg"></svg>'; }
     world.appendChild(el);
     el.classList.toggle('sel', OV.sel === l.file);
-    el.classList.toggle('hiddenL', l.visible === false);
+    el.classList.toggle('hiddenL', !ovIn(set, l));
     el.style.opacity = l.opacity ?? 1;
     const isSel = OV.sel === l.file;
     el.style.mixBlendMode = isSel && OV.mode === 'diff' ? 'difference' : '';
@@ -181,9 +192,9 @@ function ovDraw() {
       const svg = $('.lsvg', el); svg.setAttribute('width', pw); svg.setAttribute('height', ph); svg.setAttribute('viewBox', `0 0 ${pw} ${ph}`);
       if (el.dataset.ck !== c.key) {
         el.dataset.ck = c.key;
-        $$('canvas', el).forEach((x) => x.remove());
-        el.prepend(canvas);
-        if (red) { red.classList.add('redmask'); el.insertBefore(red, svg); }
+        if (canvas.parentNode !== el) { $$('canvas', el).forEach((x) => x.remove()); el.prepend(canvas); }
+        $$('.redmask', el).forEach((x) => { if (x !== red) x.remove(); });
+        if (red && red.parentNode !== el) { red.classList.add('redmask'); el.insertBefore(red, svg); }
       }
       $$('.redmask', el).forEach((x) => x.classList.toggle('hidden', !(OV.showMask && isSel)));
       $$('.stroke', svg).forEach((x) => x.remove());
@@ -196,57 +207,59 @@ function ovDraw() {
   ovDrawUI();
 }
 
-// build the visible picture of a layer: colours matched, edges feathered, erased parts removed
+// build the visible picture of a layer: colours matched, edges feathered, erased parts removed.
+// The mask comes from engine/ovmask.js, the same code the export uses, so the preview is exact.
+// Everything is kept between draws: a new stroke only adds that stroke to the mask.
 async function ovCompose(set, l, it, k) {
   const e = eff(set);
   const pv = await ovPreview(set, it, 1600);
   const pw = pv.w, ph = pv.h, sc = pw / it.w;
   const s = G2.linScale(l.m);
   const fpx = (ovFeather(l, e) / Math.max(1e-6, k * s)) * sc;
-  const colour = ovColourOn(l, e);
   let gains = null;
-  if (colour) { try { gains = await ovGainsFor(set, l); } catch {} }
-  const key = JSON.stringify([pv.url, Math.round(fpx * 2) / 2, gains, l.ops, OV.showMask && OV.sel === l.file]);
-  const cached = OV.comp.get(l.file + '|' + set.id);
-  if (cached && cached.key === key) return cached;
-  const img = await loadImg(pv.url);
-  const out = document.createElement('canvas'); out.width = pw; out.height = ph;
-  const c = out.getContext('2d');
-  c.drawImage(img, 0, 0, pw, ph);
-  if (gains) {
-    const d = c.getImageData(0, 0, pw, ph), a = d.data;
-    for (let i = 0; i < a.length; i += 4) for (let ch = 0; ch < 3; ch++) a[i + ch] = a[i + ch] * gains.g[ch] + gains.o[ch];
-    c.putImageData(d, 0, 0);
+  if (ovColourOn(l, e)) { try { gains = await ovGainsFor(set, l); } catch {} }
+  const id = l.file + '|' + set.id;
+  let c = OV.comp.get(id);
+  if (!c || c.url !== pv.url) {
+    const img = await loadImg(pv.url);
+    const cv = document.createElement('canvas'); cv.width = pw; cv.height = ph;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    c = { url: pv.url, pw, ph, sc, pic: img, gk: null, canvas: cv, ctx, img: null, mask: null, fpx: -1, ops: [], ver: 0, red: null, redVer: -1 };
+    OV.comp.set(id, c);
   }
-  const mask = ovMaskCanvas(l, pw, ph, sc, fpx);
-  c.globalCompositeOperation = 'destination-in'; c.drawImage(mask, 0, 0); c.globalCompositeOperation = 'source-over';
-  let red = null;
-  if (OV.showMask && OV.sel === l.file) {
-    red = document.createElement('canvas'); red.width = pw; red.height = ph;
-    const r = red.getContext('2d'); r.fillStyle = 'rgba(255,40,60,0.55)'; r.fillRect(0, 0, pw, ph);
-    r.globalCompositeOperation = 'destination-out'; r.drawImage(mask, 0, 0);
+  let dirty = false;
+  const gk = gains ? JSON.stringify(gains) : '';
+  if (c.gk !== gk) {
+    c.ctx.clearRect(0, 0, pw, ph); c.ctx.drawImage(c.pic, 0, 0, pw, ph);
+    c.img = c.ctx.getImageData(0, 0, pw, ph);
+    if (gains) { const a = c.img.data; for (let i = 0; i < a.length; i += 4) for (let ch = 0; ch < 3; ch++) a[i + ch] = a[i + ch] * gains.g[ch] + gains.o[ch]; }
+    c.gk = gk; dirty = true;
   }
-  const res = { key, canvas: out, pw, ph, red };
-  OV.comp.set(l.file + '|' + set.id, res);
-  return res;
+  const ops = l.ops || [];
+  const prefix = c.mask && Math.abs(c.fpx - fpx) < 0.01 && c.ops.length <= ops.length && c.ops.every((o, i) => o === ops[i]);
+  if (!prefix) { c.mask = OVM.edgeMask(pw, ph, fpx); c.fpx = fpx; c.ops = []; dirty = true; }
+  for (let i = c.ops.length; i < ops.length; i++) { OVM.applyOp(c.mask, ops[i], pw, ph, sc, ovScratch(pw * ph)); dirty = true; }
+  c.ops = ops.slice();
+  if (dirty) { ovPutAlpha(c, 0, 0, pw - 1, ph - 1); c.ver++; }
+  const wantRed = OV.showMask && OV.sel === l.file;
+  if (wantRed && c.redVer !== c.ver) ovRedMask(c);
+  return { key: c.ver + (wantRed ? 'r' : ''), canvas: c.canvas, pw, ph, red: wantRed ? c.red : null };
 }
-function ovMaskCanvas(l, pw, ph, sc, f) {
-  const mk = document.createElement('canvas'); mk.width = pw; mk.height = ph;
-  const c = mk.getContext('2d');
-  c.fillStyle = '#fff';
-  if (f > 0.6) { c.filter = `blur(${(f / 2.6).toFixed(2)}px)`; c.fillRect(f * 0.55, f * 0.55, pw - f * 1.1, ph - f * 1.1); c.filter = 'none'; } else c.fillRect(0, 0, pw, ph);
-  for (const op of l.ops || []) {
-    c.globalCompositeOperation = op.m === 'restore' ? 'source-over' : 'destination-out';
-    if (op.t === 'poly') { c.beginPath(); op.pts.forEach(([x, y], i) => (i ? c.lineTo(x * sc, y * sc) : c.moveTo(x * sc, y * sc))); c.closePath(); c.fill(); continue; }
-    const r = op.r * sc, blur = r * (1 - (op.h ?? 0.7)) * 0.5;
-    c.filter = blur > 0.3 ? `blur(${blur.toFixed(2)}px)` : 'none';
-    c.strokeStyle = '#fff'; c.lineWidth = 2 * (blur > 0.3 ? r - blur : r); c.lineCap = 'round'; c.lineJoin = 'round';
-    c.beginPath(); const pts = op.pts.length === 1 ? [op.pts[0], [op.pts[0][0] + 0.01, op.pts[0][1]]] : op.pts;
-    pts.forEach(([x, y], i) => (i ? c.lineTo(x * sc, y * sc) : c.moveTo(x * sc, y * sc))); c.stroke();
-    c.filter = 'none';
-  }
-  c.globalCompositeOperation = 'source-over';
-  return mk;
+// one zeroed work buffer shared by every layer (ovmask leaves it zeroed after use)
+function ovScratch(n) { if (!OV.scratch || OV.scratch.length < n) OV.scratch = new Float32Array(n); return OV.scratch; }
+// write the mask into the picture's alpha for a box, and show it
+function ovPutAlpha(c, x0, y0, x1, y1) {
+  const d = c.img.data, m = c.mask, w = c.pw;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; d[i * 4 + 3] = m[i] * 255 + 0.5; }
+  c.ctx.putImageData(c.img, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+}
+// red where the close-up is hidden (Show mask)
+function ovRedMask(c) {
+  if (!c.red) { c.red = document.createElement('canvas'); c.red.width = c.pw; c.red.height = c.ph; }
+  const r = c.red.getContext('2d'), im = r.createImageData(c.pw, c.ph), d = im.data, m = c.mask;
+  for (let i = 0; i < m.length; i++) { d[i * 4] = 255; d[i * 4 + 1] = 40; d[i * 4 + 2] = 60; d[i * 4 + 3] = (1 - m[i]) * 140; }
+  r.putImageData(im, 0, 0);
+  c.redVer = c.ver;
 }
 
 // handles for the selected layer (screen space)
@@ -255,7 +268,7 @@ function ovDrawUI() {
   if (!set || !ui || UI.tab !== 'overlay') return;
   const l = ovSel(set), v = OV.view;
   let svg = '';
-  if (l && l.m && l.visible !== false) {
+  if (l && l.m && ovIn(set, l)) {
     const it = ovItem(set, l.file);
     const cs = [[0, 0], [it.w, 0], [it.w, it.h], [0, it.h]].map(([x, y]) => v.toScreen(...G2.apply(l.m, x, y)));
     svg += `<polygon points="${cs.map((q) => q.join(',')).join(' ')}" class="selbox ${l.locked ? 'locked' : ''}"/>`;
@@ -277,11 +290,11 @@ function ovBar(set) {
   if (!set) { bar.innerHTML = ''; return; }
   const ov = ovState(set), e = eff(set), b = ov.base && ovItem(set, ov.base);
   const k = b ? G2.ovOutScale(e, b, ov.layers.filter((l) => l.m)) : 1;
-  const tool = (t) => `<button class="${OV.tool === t ? 'on' : ''}" data-tool="${t}" title="${OVTOOLS[t][1]} (${OVTOOLS[t][0]})">${esc(OVTOOLS[t][1].replace(' by drawing around', ' area'))}</button>`;
+  const tool = (t) => `<button class="${OV.tool === t ? 'on' : ''}" data-tool="${t}" title="${OVTOOLS[t][1]} (${OVTOOLS[t][0]})">${esc(OVTOOLS[t][1].replace(/:.*/, ''))}</button>`;
   const l = ovSel(set);
   bar.innerHTML = `<div class="stitle"><b title="${esc(set.path)}">${esc(set.name)}</b><span class="muted small">${b ? `Saves at ${fmtPx(b.w * k, b.h * k)}` : ''}</span></div>
     <div class="seg tools">${Object.keys(OVTOOLS).map(tool).join('')}</div>
-    ${OV.tool === 'erase' || OV.tool === 'restore' ? `<span class="small muted">Size</span><input type="range" min="4" max="300" value="${BRUSH.size}" id="ovBsize" style="width:90px" title="[ and ]"><span class="small muted">Hardness</span><input type="range" min="0" max="100" value="${Math.round(BRUSH.hard * 100)}" id="ovBhard" style="width:70px">` : ''}
+    ${OV.tool === 'erase' || OV.tool === 'restore' ? brushOpts('ov') : ''}${OV.tool === 'lasso' ? areaOpts() : ''}
     <div class="seg" title="How the selected close-up is shown"><button data-vm="normal" class="${OV.mode === 'normal' ? 'on' : ''}">Normal</button><button data-vm="see" class="${OV.mode === 'see' ? 'on' : ''}" title="Half see-through">See-through</button><button data-vm="diff" class="${OV.mode === 'diff' ? 'on' : ''}" title="Perfectly lined-up areas go black (D)">Difference</button></div>
     <button class="ghost sm ${OV.showMask ? 'on' : ''}" id="ovMask" title="Show in red what the selected close-up hides (G)">Show mask</button>
     <div class="grow"></div>
@@ -292,12 +305,11 @@ function ovBar(set) {
   $$('[data-tool]', bar).forEach((x) => (x.onclick = () => { OV.tool = x.dataset.tool; ovDraw(); }));
   $$('[data-vm]', bar).forEach((x) => (x.onclick = () => { OV.mode = x.dataset.vm; ovDraw(); }));
   const on = (id, fn) => { const x = $('#' + id, bar); if (x) x.onclick = fn; };
-  const bs = $('#ovBsize', bar); if (bs) bs.oninput = () => (BRUSH.size = +bs.value);
-  const bh = $('#ovBhard', bar); if (bh) bh.oninput = () => (BRUSH.hard = +bh.value / 100);
+  wireBrushOpts(bar);
   on('ovMask', () => { OV.showMask = !OV.showMask; ovDraw(); });
   on('ovAlignAll', async () => {
     if (!(await confirmBox('Line up every close-up again?', 'Positions you changed by hand are replaced. Erased areas are kept.', 'Line up again'))) return;
-    change(set.id, 'Line up all again', () => ovState(set).layers.forEach((x) => { x.status = 'pending'; }));
+    change('ov:' + set.id, 'Line up all again', () => ovState(set).layers.forEach((x) => { x.status = 'pending'; }));
     ovEnsure(set); ovDraw();
   });
   on('ovPts', () => ovPointPairs(set, ovSel(set)));
@@ -313,17 +325,18 @@ function ovPanelTop(set) {
   if (!b) return `<div class="psec"><h3>Layers</h3><p class="small muted">${OV.busy.get(set.id) || 'Working out which picture is the wide shot…'}</p></div>`;
   const k = G2.ovOutScale(e, b, ov.layers.filter((l) => l.m));
   const rows = [...ov.layers].reverse().map((l) => {
-    const st = l.status === 'ok' ? `<span class="chip ${l.conf < 0.4 ? 'warn' : 'ok'}" title="${l.inliers} matching details">${l.conf < 0.4 ? 'Check this' : 'Matched'} ${Math.round(l.conf * 100)}%</span>`
+    const st = !ovIn(set, l) ? '<span class="chip">Left out</span>' : l.status === 'ok' ? `<span class="chip ${l.conf < 0.4 ? 'warn' : 'ok'}" title="${l.inliers} matching details">${l.conf < 0.4 ? 'Check this' : 'Matched'} ${Math.round(l.conf * 100)}%</span>`
       : l.status === 'manual' ? '<span class="chip">By hand</span>' : l.status === 'failed' ? `<span class="chip bad" title="${esc(l.reason || '')}">Not matched</span>` : '<span class="chip">Lining up…</span>';
     const enl = l.m && G2.linScale(l.m) * k > 1.05;
     return `<div class="lrow ${OV.sel === l.file ? 'sel' : ''}" data-file="${esc(l.file)}">
       <span class="grip" title="Drag to change the order">${ic('grip')}</span>
-      <button class="quiet icon sm eye ${l.visible === false ? 'off' : ''}" data-eye title="Show / hide">${ic('eye')}</button>
+      <input type="checkbox" data-inc ${ovIn(set, l) ? 'checked' : ''} title="${ovIn(set, l) ? 'In the merge. Untick to leave it out.' : 'Left out of the merge. Tick to put it back.'}">
       <div class="lname"><div title="${esc(l.file)}">${esc(l.file)}</div><div class="row small">${st}${enl ? `<span class="chip warn" title="This close-up has less detail than the area it covers at this output size, so it will look softer">${ic('warn')} softer</span>` : ''}${(l.ops || []).length ? '<span class="chip">erased</span>' : ''}</div></div>
       <button class="quiet icon sm lock ${l.locked ? 'on' : ''}" data-lock title="${l.locked ? 'Unlock' : 'Lock so it can’t be moved'}">${ic(l.locked ? 'lock' : 'unlock')}</button></div>
       ${OV.sel === l.file ? ovLayerDetails(set, l, e) : ''}`;
   }).join('');
-  return `<div class="psec layers"><h3>Layers <span class="faint small" style="font-weight:400;margin-left:8px">top to bottom</span></h3>
+  const nIn = ov.layers.filter((l) => ovIn(set, l)).length;
+  return `<div class="psec layers"><h3>Layers <span class="faint small" style="font-weight:400;margin-left:8px">${nIn} of ${ov.layers.length} close-up${ov.layers.length === 1 ? '' : 's'} in the merge · top to bottom</span></h3>
     <div class="lrows">${rows || '<p class="small muted">Only one picture in this folder — add close-ups next to the wide shot.</p>'}</div>
     <div class="lrow base"><span class="grip"></span><span class="basetag">Base</span><div class="lname"><select id="ovBaseSel" title="The wide shot everything is placed on">${ovImages(set).map((i) => `<option ${i.file === ov.base ? 'selected' : ''}>${esc(i.file)}</option>`).join('')}</select></div></div></div>`;
 }
@@ -344,21 +357,21 @@ function ovPanelWire(set, host) {
   $$('.lrow[data-file]', host).forEach((row) => {
     const l = ov.layers.find((x) => x.file === row.dataset.file);
     row.onclick = (e) => { if (e.target.closest('button,input,select')) return; OV.sel = l.file; drawPanel(); ovDraw(); };
-    $('[data-eye]', row).onclick = () => { change(set.id, 'Show / hide layer', () => (l.visible = l.visible === false)); ovDraw(); drawPanel(); };
-    $('[data-lock]', row).onclick = () => { change(set.id, 'Lock layer', () => (l.locked = !l.locked)); ovDraw(); drawPanel(); };
+    $('[data-inc]', row).onchange = (e) => ovInclude(set, l, e.target.checked);
+    $('[data-lock]', row).onclick = () => { change('ov:' + set.id, 'Lock layer', () => (l.locked = !l.locked)); ovDraw(); drawPanel(); };
     $('.grip', row).onpointerdown = (e) => ovRowDrag(e, set, l, row);
   });
   const l = ovSel(set);
   const on = (id, ev, fn) => { const x = $('#' + id, host); if (x) x[ev] = fn; };
   if (l) {
     on('lOp', 'oninput', (e) => { if (OV.op0 == null) OV.op0 = l.opacity ?? 1; l.opacity = +e.target.value / 100; $('#lOpN').value = e.target.value; ovDraw(); });
-    on('lOp', 'onchange', (e) => { const v = +e.target.value / 100; l.opacity = OV.op0 ?? l.opacity; OV.op0 = null; change(set.id, 'Opacity', () => (l.opacity = v)); ovDraw(); });
-    on('lOpN', 'onchange', (e) => { change(set.id, 'Opacity', () => (l.opacity = clamp(+e.target.value || 0, 0, 100) / 100)); ovDraw(); drawPanel(); });
-    on('lCol', 'onchange', (e) => { change(set.id, 'Match colours', () => (l.color = e.target.value === '' ? null : e.target.value === '1')); ovDraw(); });
-    on('lFea', 'onchange', (e) => { change(set.id, 'Edge softness', () => (l.feather = e.target.value === '' ? null : clamp(+e.target.value || 0, 0, 2000))); ovDraw(); });
+    on('lOp', 'onchange', (e) => { const v = +e.target.value / 100; l.opacity = OV.op0 ?? l.opacity; OV.op0 = null; change('ov:' + set.id, 'Opacity', () => (l.opacity = v)); ovDraw(); });
+    on('lOpN', 'onchange', (e) => { change('ov:' + set.id, 'Opacity', () => (l.opacity = clamp(+e.target.value || 0, 0, 100) / 100)); ovDraw(); drawPanel(); });
+    on('lCol', 'onchange', (e) => { change('ov:' + set.id, 'Match colours', () => (l.color = e.target.value === '' ? null : e.target.value === '1')); ovDraw(); });
+    on('lFea', 'onchange', (e) => { change('ov:' + set.id, 'Edge softness', () => (l.feather = e.target.value === '' ? null : clamp(+e.target.value || 0, 0, 2000))); ovDraw(); });
     on('lRealign', 'onclick', () => ovRealign(set, l));
     on('lPts', 'onclick', () => ovPointPairs(set, l));
-    on('lClear', 'onclick', () => { change(set.id, 'Clear erasing', () => (l.ops = [])); ovDraw(); drawPanel(); });
+    on('lClear', 'onclick', () => { change('ov:' + set.id, 'Clear erasing', () => (l.ops = [])); ovDraw(); drawPanel(); });
     on('lBase', 'onclick', () => ovMakeBase(set, l.file));
   }
   on('ovBaseSel', 'onchange', (e) => ovMakeBase(set, e.target.value));
@@ -367,7 +380,7 @@ async function ovMakeBase(set, file) {
   const ov = ovState(set);
   if (file === ov.base) return;
   if (!(await confirmBox('Use this as the wide shot?', `Every close-up is lined up again on <b>${esc(file)}</b>. Erased areas are kept.`, 'Change base'))) { drawPanel(); return; }
-  change(set.id, 'Change base', () => {
+  change('ov:' + set.id, 'Change base', () => {
     const keep = new Map(ov.layers.map((l) => [l.file, l]));
     const oldBase = ov.base;
     ov.base = file;
@@ -382,7 +395,7 @@ async function ovMakeBase(set, file) {
 function ovRowDrag(e, set, l, row) {
   e.preventDefault();
   const host = row.parentElement, rows = $$('.lrow[data-file]', host);
-  const before = snap(set.id);
+  const before = snap('ov:' + set.id);
   const ov = ovState(set);
   let target = null;
   row.classList.add('dragging');
@@ -404,7 +417,7 @@ function ovRowDrag(e, set, l, row) {
     let i = arr.findIndex((x) => x.file === target.file);
     arr.splice(target.above ? i + 1 : i, 0, l);
     ov.layers = arr;
-    commitFrom(set.id, 'Change layer order', before);
+    commitFrom('ov:' + set.id, 'Change layer order', before);
   };
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
 }
@@ -428,7 +441,7 @@ function ovDown(e) {
     const it = ovItem(set, l.file), m0 = l.m.slice();
     const [cx, cy] = G2.apply(m0, it.w / 2, it.h / 2);
     const d0 = Math.hypot(wx - cx, wy - cy) || 1, a0 = Math.atan2(wy - cy, wx - cx);
-    const before = snap(set.id);
+    const before = snap('ov:' + set.id);
     let moved = false;
     const mv = (ev) => {
       const [x, y] = v.toWorld(ev.clientX, ev.clientY);
@@ -444,7 +457,7 @@ function ovDown(e) {
       removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
       if (!moved) return;
       if (l.status !== 'manual') l.status = 'manual';
-      commitFrom(set.id, h ? (h.dataset.h === 'sc' ? 'Resize close-up' : 'Rotate close-up') : 'Move close-up', before);
+      commitFrom('ov:' + set.id, h ? (h.dataset.h === 'sc' ? 'Resize close-up' : 'Rotate close-up') : 'Move close-up', before);
     };
     addEventListener('pointermove', mv); addEventListener('pointerup', up);
     return;
@@ -461,28 +474,48 @@ function ovDown(e) {
       removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
       const pts = simplify(OV.lasso, 2 / v.z).map(([x, y]) => toClose(x, y).map((q) => +q.toFixed(1)));
       OV.lasso = null;
-      if (pts.length >= 3) { change(set.id, 'Erase area', () => (l.ops = [...(l.ops || []), { t: 'poly', m: 'cut', pts }])); ovDraw(); drawPanel(); }
-      else ovDrawUI();
+      if (pts.length >= 3) {
+        // soft edge is set on screen; kept in the close-up's own pixels
+        const soft = +(AREA.soft / v.z / G2.linScale(l.m)).toFixed(2);
+        const op = { t: 'poly', m: AREA.restore ? 'restore' : 'cut', pts, s: soft, o: AREA.op };
+        change('ov:' + set.id, AREA.restore ? 'Restore area' : 'Erase area', () => (l.ops = [...(l.ops || []), op]));
+        ovDraw(); drawPanel();
+      } else ovDrawUI();
     };
     addEventListener('pointermove', mv); addEventListener('pointerup', up);
     return;
   }
-  // brush: points are kept in the close-up's own pixels
+  // brush: points are kept in the close-up's own pixels. The stroke is painted into the real preview as
+  // you go, with the same code the export uses, so what you see while painting is what gets saved.
   const r = BRUSH.size / 2 / v.z / G2.linScale(l.m);
-  const pts = [toClose(wx, wy)];
-  const el = $(`.ovlayer[data-file="${CSS.escape(l.file)}"]`);
-  const svg = el && $('.lsvg', el);
-  const pv = svg ? +svg.getAttribute('width') / it.w : 1;
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('class', 'stroke ' + OV.tool); path.setAttribute('stroke-width', 2 * r * pv);
-  if (svg) svg.appendChild(path);
-  const draw = () => path.setAttribute('d', svgPath((pts.length === 1 ? [pts[0], [pts[0][0] + 0.01, pts[0][1]]] : pts).map(([x, y]) => [x * pv, y * pv])));
-  draw();
-  const mv = (ev) => { pts.push(toClose(...v.toWorld(ev.clientX, ev.clientY))); draw(); brushCursor($('#ovwrap'), true, ev.clientX, ev.clientY); };
+  const op = { t: 'brush', m: OV.tool, r: +r.toFixed(2), h: BRUSH.hard, o: BRUSH.op, f: BRUSH.flow, pts: [] };
+  const step = Math.max(0.3, r * 0.08);
+  const addPt = (p) => { const q = [+p[0].toFixed(1), +p[1].toFixed(1)], last = op.pts[op.pts.length - 1]; if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) >= step) op.pts.push(q); };
+  addPt(toClose(wx, wy));
+  const c = OV.comp.get(l.file + '|' + set.id);
+  const live = c && c.mask && c.ops.length === (l.ops || []).length ? { before: c.mask.slice(), acc: new Float32Array(c.pw * c.ph), done: 0 } : null;
+  let raf = 0;
+  const paint = (final) => {
+    raf = 0;
+    if (!live) return;
+    const all = OVM.dabs(op);
+    const list = final ? all : all.slice(0, Math.max(0, all.length - 1)); // the end point is only added when you let go
+    const box = OVM.addDabs(live.acc, list.slice(live.done), op, c.sc, c.pw, c.ph);
+    live.done = list.length;
+    if (!box) return;
+    OVM.mixStroke(c.mask, live.before, live.acc, box, op, c.pw);
+    ovPutAlpha(c, ...box);
+    if (c.red && OV.showMask) ovRedMask(c);
+  };
+  paint(false);
+  const mv = (ev) => { addPt(toClose(...v.toWorld(ev.clientX, ev.clientY))); if (!raf) raf = requestAnimationFrame(() => paint(false)); brushCursor($('#ovwrap'), true, ev.clientX, ev.clientY); };
   const up = () => {
     removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
-    const op = { t: 'brush', m: OV.tool, r: +r.toFixed(2), h: BRUSH.hard, pts: simplify(pts, Math.max(1, r / 4)).map(([x, y]) => [+x.toFixed(1), +y.toFixed(1)]) };
-    change(set.id, OV.tool === 'erase' ? 'Erase' : 'Restore', () => (l.ops = [...(l.ops || []), op]));
+    if (raf) cancelAnimationFrame(raf);
+    paint(true);
+    change('ov:' + set.id, OV.tool === 'erase' ? 'Erase' : 'Restore', () => (l.ops = [...(l.ops || []), op]));
+    // the preview already has this stroke: mark it as applied so it isn't painted twice
+    if (live) { c.ops = l.ops.slice(); c.ver++; }
     ovDraw(); drawPanel();
   };
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
@@ -503,12 +536,12 @@ function ovMenu(e) {
   ctxMenu(e.clientX, e.clientY, [
     { label: 'Line up again', run: () => ovRealign(set, l) },
     { label: 'Line up by points…', run: () => ovPointPairs(set, l) },
-    { label: l.visible === false ? 'Show' : 'Hide', run: () => { change(set.id, 'Show / hide layer', () => (l.visible = l.visible === false)); ovDraw(); drawPanel(); } },
-    { label: l.locked ? 'Unlock' : 'Lock', run: () => { change(set.id, 'Lock layer', () => (l.locked = !l.locked)); ovDraw(); drawPanel(); } },
+    { label: ovIn(set, l) ? 'Leave out of the merge' : 'Put back in the merge', run: () => ovInclude(set, l, !ovIn(set, l)) },
+    { label: l.locked ? 'Unlock' : 'Lock', run: () => { change('ov:' + set.id, 'Lock layer', () => (l.locked = !l.locked)); ovDraw(); drawPanel(); } },
     '-',
-    { label: 'Bring to top', run: () => { change(set.id, 'Layer order', () => { const ov = ovState(set); ov.layers = [...ov.layers.filter((x) => x !== l), l]; }); ovDraw(); drawPanel(); } },
-    { label: 'Send to bottom', run: () => { change(set.id, 'Layer order', () => { const ov = ovState(set); ov.layers = [l, ...ov.layers.filter((x) => x !== l)]; }); ovDraw(); drawPanel(); } },
-    ...((l.ops || []).length ? [{ label: 'Clear erasing', run: () => { change(set.id, 'Clear erasing', () => (l.ops = [])); ovDraw(); drawPanel(); } }] : []),
+    { label: 'Bring to top', run: () => { change('ov:' + set.id, 'Layer order', () => { const ov = ovState(set); ov.layers = [...ov.layers.filter((x) => x !== l), l]; }); ovDraw(); drawPanel(); } },
+    { label: 'Send to bottom', run: () => { change('ov:' + set.id, 'Layer order', () => { const ov = ovState(set); ov.layers = [l, ...ov.layers.filter((x) => x !== l)]; }); ovDraw(); drawPanel(); } },
+    ...((l.ops || []).length ? [{ label: 'Clear erasing', run: () => { change('ov:' + set.id, 'Clear erasing', () => (l.ops = [])); ovDraw(); drawPanel(); } }] : []),
     { label: 'View this close-up full size', run: () => openViewer(set, set.items.find((i) => i.file === l.file).key) },
   ]);
 }
@@ -528,7 +561,7 @@ function ovKey(e) {
   if (k === '[' || k === ']') { BRUSH.size = clamp(Math.round(BRUSH.size * (k === ']' ? 1.2 : 1 / 1.2)), 4, 400); ovBar(set); return true; }
   const l = ovSel(set);
   const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k];
-  if (arrows && l && l.m && !l.locked) { const d = (e.shiftKey ? 10 : 1) / Math.max(0.2, OV.view.z); change(set.id, 'Nudge close-up', () => { l.m = G2.mul(G2.Tr(arrows[0] * d, arrows[1] * d), l.m); l.status = 'manual'; }, 'ovnudge'); ovDraw(); return true; }
+  if (arrows && l && l.m && !l.locked) { const d = (e.shiftKey ? 10 : 1) / Math.max(0.2, OV.view.z); change('ov:' + set.id, 'Nudge close-up', () => { l.m = G2.mul(G2.Tr(arrows[0] * d, arrows[1] * d), l.m); l.status = 'manual'; }, 'ovnudge'); ovDraw(); return true; }
   if (k === 'Escape') { OV.tool = 'move'; ovDraw(); return true; }
   return false;
 }
@@ -577,7 +610,7 @@ function ovPointPairs(set, l) {
     const pairs = pp.a.slice(0, n).map((p, i) => [p, pp.b[i]]);
     const r = await api.engine('ovPoints', { pairs, kind: n >= 4 ? pp.kind : 'similarity' });
     if (!r.m || !r.m.every(isFinite)) return toast('Those points don’t give a usable result — try spreading them out more');
-    change(set.id, 'Line up by points', () => Object.assign(pp.l, { m: r.m, status: 'manual' }));
+    change('ov:' + set.id, 'Line up by points', () => Object.assign(pp.l, { m: r.m, status: 'manual' }));
     ovPPClose(); ovDraw(); drawPanel();
   };
   ovPPMarks();

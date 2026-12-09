@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('api', {
   importThemes: () => ipcRenderer.invoke('theme:import'),
   pathForFile: (f) => { try { return webUtils.getPathForFile(f); } catch { return ''; } },
   onExportProgress: (fn) => ipcRenderer.on('export-progress', (e, d) => fn(d)),
+  watch: (w) => ipcRenderer.invoke('watch', w),
+  onFsChanged: (fn) => ipcRenderer.on('fs-changed', (e, d) => fn(d)),
   onJob: (fn) => ipcRenderer.on('job', (e, d) => fn(d)),
   onLog: (fn) => ipcRenderer.on('log', (e, d) => fn(d)),
   onWinState: (fn) => ipcRenderer.on('win-state', (e, d) => fn(d)),

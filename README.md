@@ -4,9 +4,9 @@ Turns each folder of pictures into one picture, in bulk. Three tabs:
 
 - **Merge** joins a folder's pictures in a column, a row or a grid (Fit, Crop or Row-based), with lines, borders, background colour matching, and drag-to-reorder.
 - **Freeform** finds the subjects in each picture, cuts them out and lets you arrange them on one canvas: move, resize, rotate, flip, align, snap, split and fix cutouts with brushes and regions, crop and trim the canvas.
-- **Overlay** finds the wide shot, lines the close-ups up over it automatically (or by points), matches their colours and lets you erase what shouldn't show.
+- **Overlay** finds the wide shot, lines the close-ups up over it automatically (or by points), matches their colours and lets you erase what shouldn't show with Photoshop-style brushes (size, hardness, opacity, flow) or an area tool. Tick which close-ups are in the merge.
 
-Each folder is a **set**. Settings have **Defaults** plus each set's own values, with undo / redo, presets, and per-tab "not exported / exported" filters.
+Each folder with two or more pictures is a **set**. The folders are watched while the app is open, so new pictures, new folders inside a folder you added, and removed folders are picked up by themselves. Sets are split into **To do** and **Exported**. Settings have **Defaults** plus each set's own values, with undo / redo, presets, and per-tab "not exported / exported" filters.
 
 ## Install and update
 

@@ -30,11 +30,12 @@ async function open(file) {
 async function dims(file) {
   if (isBmp(file)) { const s = bmpSize(file); return { w: s.width, h: s.height }; }
   const m = await sharp(file, { failOn: 'none', limitInputPixels: false }).metadata();
+  const ours = !!(m.exif && m.exif.includes('Batch Image Merger'));
   const swap = m.orientation >= 5 && m.orientation <= 8;
   const w = m.autoOrient ? m.autoOrient.width : swap ? m.height : m.width;
   const h = m.autoOrient ? m.autoOrient.height : swap ? m.width : m.height;
   if (!w || !h) throw new Error('Could not read the image size');
-  return { w, h };
+  return { w, h, ours };
 }
 
 async function pool(list, n, fn) {
@@ -57,11 +58,12 @@ async function rawRGB(pipe, bg) {
 }
 
 const ops = {
-  async scan({ dir, known = {}, exclude = [] }) {
+  async scan({ dir, known = {}, exclude = [], excludeRe = [] }) {
     let names;
     try { names = await fsp.readdir(dir, { withFileTypes: true }); } catch { return { missing: true, files: [] }; }
     const ex = new Set(exclude.map((p) => path.resolve(p).toLowerCase()));
-    const list = names.filter((d) => d.isFile() && EXTS.has(path.extname(d.name).toLowerCase()) && !ex.has(path.resolve(dir, d.name).toLowerCase())).map((d) => d.name).sort(coll.compare);
+    const res = excludeRe.map((r) => new RegExp(r, 'i'));
+    const list = names.filter((d) => d.isFile() && EXTS.has(path.extname(d.name).toLowerCase()) && !ex.has(path.resolve(dir, d.name).toLowerCase()) && !res.some((r) => r.test(d.name))).map((d) => d.name).sort(coll.compare);
     const files = await pool(list, 8, async (file) => {
       const full = path.join(dir, file);
       try {
@@ -69,26 +71,28 @@ const ops = {
         const k = known[file];
         if (k && k.size === st.size && k.mtime === st.mtimeMs && k.w) return { file, size: st.size, mtime: st.mtimeMs, w: k.w, h: k.h };
         const d = await dims(full);
-        return { file, size: st.size, mtime: st.mtimeMs, w: d.w, h: d.h };
+        return { file, size: st.size, mtime: st.mtimeMs, w: d.w, h: d.h, ours: d.ours };
       } catch (e) { return { file, err: String(e.message || e) }; }
     });
-    return { missing: false, files };
+    // pictures this app saved are never one of the set's pictures
+    return { missing: false, files: files.filter((f) => !f.ours), ours: files.filter((f) => f.ours).map((f) => f.file) };
   },
 
-  async listDirs({ roots }) {
+  async listDirs({ roots, minImages = 1 }) {
     // every folder (up to 3 levels down) that directly holds images
     const found = [];
     const walk = async (d, depth) => {
       let ents;
       try { ents = await fsp.readdir(d, { withFileTypes: true }); } catch { return; }
-      if (ents.some((e) => e.isFile() && EXTS.has(path.extname(e.name).toLowerCase()))) found.push(d);
+      const n = ents.filter((e) => e.isFile() && EXTS.has(path.extname(e.name).toLowerCase())).length;
+      if (n >= minImages) found.push(d);
       if (depth >= 3) return;
       const subs = ents.filter((e) => e.isDirectory() && !e.name.startsWith('.') && !e.name.startsWith('$')).map((e) => e.name).sort(coll.compare);
       for (const s of subs) await walk(path.join(d, s), depth + 1);
     };
     for (const r of roots) {
       let st; try { st = await fsp.stat(r); } catch { continue; }
-      if (st.isFile()) { if (EXTS.has(path.extname(r).toLowerCase())) found.push(path.dirname(r)); continue; }
+      if (st.isFile()) { if (EXTS.has(path.extname(r).toLowerCase()) && minImages <= 1) found.push(path.dirname(r)); continue; }
       await walk(r, 0);
     }
     return [...new Set(found)];
@@ -163,6 +167,7 @@ const ops = {
     }
     let img = sharp({ create: { width: L.W, height: L.H, channels: 3, background: job.bg }, limitInputPixels: false }).composite(comps);
     const o = job.out;
+    img = img.withExif({ IFD0: { Software: 'Batch Image Merger' } }); // marks it as ours, so it's never read back in
     if (o.format === 'png') img = img.png({ compressionLevel: Math.max(0, Math.min(9, +o.pngLevel || 6)) });
     else img = img.jpeg({ quality: Math.max(1, Math.min(100, +o.quality || 92)), chromaSubsampling: o.full444 ? '4:4:4' : '4:2:0' });
     await fsp.mkdir(path.dirname(o.path), { recursive: true });

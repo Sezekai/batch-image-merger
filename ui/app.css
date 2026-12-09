@@ -513,3 +513,8 @@ body:not(.fullscreen) #viewer { top: 32px; }
 #canvasWrap.panning, .pzwrap.panning { cursor: grabbing !important; }
 body.light #paper { box-shadow: 0 8px 30px rgba(0, 0, 0, .18); }
 .smeta .cur { color: var(--acc); }
+.sitem.off { opacity: .35; filter: grayscale(1); border-style: dashed; border-color: var(--line2); }
+.bopt { display: inline-flex; align-items: center; gap: 6px; }
+.bopt input[type=range] { width: 76px; }
+.bval { min-width: 38px; color: var(--sec); }
+.brushcur::after { content: ""; position: absolute; left: 50%; top: 50%; width: var(--hard, 70%); height: var(--hard, 70%); transform: translate(-50%, -50%); border-radius: 50%; border: 1px dashed rgba(255, 255, 255, .7); }

@@ -187,6 +187,8 @@ function setTab(t, keepCur) {
   $('#hdTitle').textContent = TABNAME[t]; $('#hdText').textContent = HEAD[t]; $('#tbScreen').textContent = TABNAME[t];
   if (!keepCur || !curSet() || kindOf(curSet()) !== t) { const want = getSet(P.curBy[t]); const s = want && kindOf(want) === t ? want : tabSets()[0]; P.cur = s ? s.id : null; }
   UI.sel = new Set(P.cur ? [P.cur] : []); UI.tile = null; UI.filter = ''; $('#setfilter').value = '';
+  UI.stick = P.cur ? (isDone(getSet(P.cur)) ? 'done' : 'todo') : null;
+  if (P.cur && UI.stick !== statusFilter()) { UIP.doneFilter = Object.assign({}, UIP.doneFilter, { [t]: UI.stick }); }
   saveProject();
   drawAll();
 }
@@ -234,6 +236,7 @@ function applySizes() { document.documentElement.style.setProperty('--setsw', UI
     // the panels are narrower now; very wide old sizes come down to the new defaults
     if (!UIP.v2) { UIP.setsW = Math.min(UIP.setsW || 270, 300); UIP.panelW = Math.min(UIP.panelW || 320, 340); UIP.v2 = true; saveUIP(); }
     PRESETS = Array.isArray(d.presets) ? d.presets : [];
+    loadBrush();
     if (P.cur && !getSet(P.cur)) P.cur = P.sets[0] ? P.sets[0].id : null;
     if (P.cur) UI.sel = new Set([P.cur]);
     await loadLook(d.appearance, UIP);
@@ -269,10 +272,7 @@ function applySizes() { document.documentElement.style.setProperty('--setsw', UI
     catch (e) { job.finish({ state: 'error', message: e.message }); }
   }
   // check every folder for changes in the background
-  if (SETTINGS.checkOnStart !== false && P.sets.length) {
-    const job = jobStart({ label: 'Checking folders', short: 'Checking', total: P.sets.length });
-    let n = 0;
-    for (const s of P.sets) { job.update({ done: n, extra: s.name }); await scanSet(s); n++; }
-    job.finish({ message: `${n} folder${n === 1 ? '' : 's'}` });
-  }
+  await inferRoots().catch((e) => log(`Couldn’t check the parent folders: ${e.message}`, 'w'));
+  watchFolders();
+  if (SETTINGS.checkOnStart !== false && P.sets.length) await rescanAll();
 })();

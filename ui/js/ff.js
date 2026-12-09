@@ -4,7 +4,9 @@ const FF = { view: null, mode: 'canvas', sel: new Set(), srcSel: new Set(), tool
 const FFTOOLS = { select: ['V', 'Select'], split: ['X', 'Split (click a separate piece, or drag around part of a cutout)'], add: ['A', 'Add region (draw around something that was missed)'], erase: ['E', 'Erase brush'], restore: ['R', 'Restore brush'] };
 
 function ffState(set) { if (!set.ff) set.ff = { subjects: {}, det: {}, placed: [], src: null }; return set.ff; }
-const ffImages = (set) => set.items.filter((i) => !i.blank && i.w);
+// every picture in the folder, and the ones that are in the merge (you can leave pictures out)
+const ffAllImages = (set) => set.items.filter((i) => !i.blank && i.w);
+const ffImages = (set) => ffAllImages(set).filter((i) => !i.ex);
 const ffDetKey = (e, it) => JSON.stringify([e.ffTol, e.ffSoft, e.ffHoles, e.ffGap, e.ffMinSize, it.mtime]);
 function ffIou(a, b) { const x0 = Math.max(a[0], b[0]), y0 = Math.max(a[1], b[1]), x1 = Math.min(a[0] + a[2], b[0] + b[2]), y1 = Math.min(a[1] + a[3], b[1] + b[3]); const i = Math.max(0, x1 - x0) * Math.max(0, y1 - y0); return i / (a[2] * a[3] + b[2] * b[3] - i || 1); }
 const newSubj = (c) => ({ id: uid(), def: { parts: [{ comps: [{ id: c.id, bbox: c.bbox }] }], ops: [] } });
@@ -21,7 +23,7 @@ function ffFind(set, sid) {
   const ff = ffState(set);
   let c = FFIDX.get(ff);
   let r = c && c.map.get(sid);
-  if (r && ff.subjects[r.file] && ff.subjects[r.file].includes(r.subj) && r.it === set.items.find((i) => i.file === r.file)) return r;
+  if (r && ff.subjects[r.file] && ff.subjects[r.file].includes(r.subj) && r.it === set.items.find((i) => i.file === r.file) && !r.it.ex) return r;
   const map = new Map();
   for (const x of ffSubjects(set)) map.set(x.subj.id, x);
   FFIDX.set(ff, { map });
@@ -51,7 +53,8 @@ async function ffEnsureDetect(set) {
     job.finish({ state: stop ? 'stopped' : 'done', message: `${set.name} · ${n} of ${todo.length} pictures` });
     // drop placements whose subject is gone
     const now = ffState(set);
-    const ids = new Set(ffSubjects(set).map((x) => x.subj.id));
+    // (a picture that's only left out keeps its placements, for when it's put back)
+    const ids = new Set(ffAllImages(set).flatMap((it) => (now.subjects[it.file] || []).map((x) => x.id)));
     now.placed = now.placed.filter((p) => ids.has(p.sid));
     if (!now.src || !ffImages(set).some((i) => i.file === now.src)) now.src = ffImages(set)[0] ? ffImages(set)[0].file : null;
     saveProject();
@@ -104,6 +107,16 @@ function ffCut(set, it, subj, prio) {
 }
 
 function ffSoon() { if (FF.raf) return; FF.raf = requestAnimationFrame(() => { FF.raf = 0; if (UI.tab === 'freeform') { drawStage(); drawExportBar(); } }); }
+
+// leave a picture out of the merge (its cutouts leave the canvas and come back with it)
+function ffLeaveOut(set, it, out) {
+  if (out && ffImages(set).length <= 1) return toast('At least one picture has to stay in');
+  change(set.id, out ? 'Leave a picture out' : 'Put a picture back', () => (it.ex = out));
+  const ff = ffState(set);
+  if (out && ff.src === it.file) { const n = ffImages(set)[0]; ff.src = n ? n.file : null; }
+  FFIDX.delete(ff);
+  drawAll();
+}
 
 // ---------- export job ----------
 function ffCanvasOf(set) {
@@ -250,14 +263,19 @@ function ffDrawSource(set) {
   // strip of source images (always looks up the current set when clicked)
   const strip = $('#ffstrip');
   strip.classList.remove('hidden');
-  const skey = set.id + '|' + ffImages(set).map((i) => i.file).join('|');
+  const skey = set.id + '|' + ffAllImages(set).map((i) => i.file + (i.ex ? '-' : '')).join('|');
   if (strip.dataset.key !== skey) {
     strip.dataset.key = skey;
-    strip.innerHTML = ffImages(set).map((i) => `<div class="sitem" data-file="${esc(i.file)}" title="${esc(i.file)}"><img alt="" decoding="async"><span></span></div>`).join('');
+    strip.innerHTML = ffAllImages(set).map((i) => `<div class="sitem ${i.ex ? 'off' : ''}" data-file="${esc(i.file)}" title="${esc(i.file)}${i.ex ? ' · left out of the merge (click to put it back)' : ' · right-click to leave it out of the merge'}"><img alt="" decoding="async"><span></span></div>`).join('');
     $$('.sitem', strip).forEach((el) => {
       const im = set.items.find((x) => x.file === el.dataset.file);
       thumbUrl(set, im).then((u) => { if (u) $('img', el).src = u; });
-      el.onclick = () => ffShowSource(el.dataset.file);
+      el.onclick = () => { const cur = curSet(); const x = cur && cur.items.find((q) => q.file === el.dataset.file); if (x && x.ex) return ffLeaveOut(cur, x, false); ffShowSource(el.dataset.file); };
+      el.oncontextmenu = (e) => {
+        e.preventDefault();
+        const cur = curSet(); const x = cur && cur.items.find((q) => q.file === el.dataset.file); if (!x) return;
+        ctxMenu(e.clientX, e.clientY, [x.ex ? { label: 'Put it back in the merge', run: () => ffLeaveOut(cur, x, false) } : { label: 'Leave this picture out of the merge', run: () => ffLeaveOut(cur, x, true) }]);
+      };
     });
   }
   $$('.sitem', strip).forEach((el) => { el.classList.toggle('on', el.dataset.file === it.file); const n = (ff.subjects[el.dataset.file] || []).filter((s) => !s.hidden).length; $('span', el).textContent = n; });
@@ -314,7 +332,7 @@ function ffBar(set) {
     <div class="seg"><button data-mode="canvas" class="${!src ? 'on' : ''}" title="Arrange cutouts (Tab)">Canvas</button><button data-mode="source" class="${src ? 'on' : ''}" title="Fix how the subjects were cut out (Tab)">Source images</button></div>
     ${src ? `<div class="seg tools">${['select', 'split', 'add', 'erase', 'restore'].map(tool).join('')}</div>
       ${lassoTool ? `<div class="seg" title="Shape of the selection (Q switches)"><button data-shape="free" class="${FF.shape === 'free' ? 'on' : ''}">Freehand</button><button data-shape="rect" class="${FF.shape === 'rect' ? 'on' : ''}">Rectangle</button></div>` : ''}
-      ${FF.tool === 'erase' || FF.tool === 'restore' ? `<span class="small muted">Size</span><input type="range" min="4" max="300" value="${BRUSH.size}" id="ffBsize" style="width:90px" title="[ and ]"><span class="small muted">Hardness</span><input type="range" min="0" max="100" value="${Math.round(BRUSH.hard * 100)}" id="ffBhard" style="width:70px">` : ''}
+      ${FF.tool === 'erase' || FF.tool === 'restore' ? brushOpts('ff', false) : ''}
       <button class="ghost sm" id="ffMerge" ${FF.srcSel.size >= 2 ? '' : 'disabled'} title="Join the selected cutouts into one (Ctrl + click to select several)">Merge</button>
       <button class="ghost sm" id="ffHide" ${FF.srcSel.size ? '' : 'disabled'} title="Hide / show the selected cutouts in the strip below">Hide / show</button>
       <button class="ghost sm" id="ffRedetect" title="Throw away the changes to this image's cutouts and find the subjects again">Find again</button>
@@ -340,8 +358,7 @@ function ffBar(set) {
   $$('[data-shape]', bar).forEach((b) => (b.onclick = () => { FF.shape = b.dataset.shape; UIP.ffShape = FF.shape; saveUIP(); ffBar(set); }));
   $$('[data-sv]', bar).forEach((b) => (b.onclick = () => { FF.srcView = b.dataset.sv; UIP.ffSrcView = FF.srcView; saveUIP(); ffDraw(); }));
   const on = (id, fn) => { const b = $('#' + id, bar); if (b) b.onclick = fn; };
-  const bs = $('#ffBsize', bar); if (bs) bs.oninput = () => (BRUSH.size = +bs.value);
-  const bh = $('#ffBhard', bar); if (bh) bh.oninput = () => (BRUSH.hard = +bh.value / 100);
+  wireBrushOpts(bar);
   on('ffMerge', () => ffMergeSel(set));
   on('ffHide', () => { change(set.id, 'Hide / show cutout', () => ffSubjects(set).forEach((x) => { if (FF.srcSel.has(x.subj.id)) x.subj.hidden = !x.subj.hidden; })); ffDraw(); });
   on('ffRedetect', async () => {

@@ -135,6 +135,7 @@ function setStatus(set) {
   return v;
 }
 function dirtyStatus(scope) {
+  if (scope && scope.startsWith('ov:')) scope = scope.slice(3);
   if (!scope || scope === 'defaults') STATC.clear();
   else if (scope.startsWith('sets:')) scope.slice(5).split(',').forEach((i) => STATC.delete(i));
   else STATC.delete(scope);
@@ -148,14 +149,17 @@ const savePresets = () => api.save('presets', PRESETS);
 // ---------- undo / redo ----------
 const HIST = [], FUT = [];
 const pickSet = (s) => ({ items: s.items, overrides: s.overrides, manualName: s.manualName, kind: s.kind, ff: s.ff, ov: s.ov });
+// 'ov:<id>' keeps just a set's overlay, which is much smaller than the whole set (brush strokes add up)
 function snap(scope) {
   if (scope === 'defaults') return JSON.stringify(P.defaults);
+  if (scope.startsWith('ov:')) { const s = getSet(scope.slice(3)); return JSON.stringify(s ? s.ov || null : null); }
   if (scope.startsWith('sets:')) return JSON.stringify(scope.slice(5).split(',').map((id) => pickSet(getSet(id) || { items: [], overrides: {} })));
   return JSON.stringify(pickSet(getSet(scope) || { items: [], overrides: {} }));
 }
 function restore(scope, json) {
   const v = JSON.parse(json);
   if (scope === 'defaults') P.defaults = v;
+  else if (scope.startsWith('ov:')) { const s = getSet(scope.slice(3)); if (s) { s.ov = v; P.cur = s.id; } }
   else if (scope.startsWith('sets:')) scope.slice(5).split(',').forEach((id, i) => { const s = getSet(id); if (s) Object.assign(s, v[i]); });
   else { const s = getSet(scope); if (!s) return; Object.assign(s, v); P.cur = s.id; }
 }

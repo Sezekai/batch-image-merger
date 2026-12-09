@@ -4,6 +4,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const sharp = require('sharp');
 const FF = require('./freeform');
+const OVM = require('./ovmask');
 const G = require('./geom');
 const AL = require('./align');
 const { rgbToHex } = require('./bgmatch');
@@ -72,7 +73,9 @@ module.exports = function makeOps({ open, sha, CACHE }) {
     return { input: d, raw: { width: x1 - x0, height: y1 - y0, channels: 4 }, left: x0, top: y0 };
   }
 
+  // every saved picture is marked as ours, so it's never read back in as one of a set's pictures
   async function encode(img, o) {
+    img = img.withExif({ IFD0: { Software: 'Batch Image Merger' } });
     if (o.format === 'png') img = img.png({ compressionLevel: Math.max(0, Math.min(9, +o.pngLevel || 6)) });
     else img = img.jpeg({ quality: Math.max(1, Math.min(100, +o.quality || 92)), chromaSubsampling: o.full444 ? '4:4:4' : '4:2:0' });
     await fsp.mkdir(path.dirname(o.path), { recursive: true });
@@ -216,13 +219,9 @@ module.exports = function makeOps({ open, sha, CACHE }) {
 
   // mask for a close-up at (cw x ch), scale sc of its source size; edge feather in px at this size
   async function closeMask(layer, cw, ch, sc, feather) {
+    const m = OVM.layerMask(layer.ops, cw, ch, sc, Math.max(0, feather));
     const mask = new Uint8Array(cw * ch);
-    const f = Math.max(0, feather);
-    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
-      const d = Math.min(x + 0.5, y + 0.5, cw - x - 0.5, ch - y - 0.5);
-      mask[y * cw + x] = f > 0.5 ? Math.max(0, Math.min(255, Math.round((d / f) * 255))) : 255;
-    }
-    await FF.applyOps(mask, layer.ops, 0, 0, sc, cw, ch);
+    for (let i = 0; i < m.length; i++) mask[i] = Math.round(m[i] * 255);
     return mask;
   }
 

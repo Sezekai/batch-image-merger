@@ -26,6 +26,7 @@ jobs:
           BIM_SAMPLES: samples
         run: |
           node tests/unit.test.js
+          node tests/ovmask.test.js
           node tests/make-samples.js samples
           node tests/engine.test.js
       - name: Build

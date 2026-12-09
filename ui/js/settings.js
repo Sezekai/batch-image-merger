@@ -10,7 +10,7 @@ function drawSettings() {
   host.innerHTML = `<div class="hd"><h1>Settings</h1><p>How the app starts and runs, where it keeps things, and putting parts of it back to how they started.</p><span class="grow"></span><button class="sm" id="setBack" title="Back to the work (Esc)">${ic('x')}Close</button></div>
     <div class="scroll"><div class="sgrid">
       <div class="panel ssec"><div class="sh"><h3>The app</h3><span>Merge, Freeform and Overlay settings are in the panel on the right of each tab.</span></div>
-        ${tog('checkOnStart', 'Check folders when the app opens', 'Looks for pictures added to or removed from every set’s folder. The refresh button beside Add folders does the same any time.')}
+        ${tog('checkOnStart', 'Check folders when the app opens', 'Looks for pictures and folders added or removed while the app was closed. While it’s open, the folders are watched, so changes show up by themselves.')}
         <div class="srow"><span class="lab">Background workers</span><div class="ctl"><select data-set="workers" style="width:auto">${[[0, `Automatic (${Math.max(1, Math.min(3, cpus - 1))})`], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [6, '6']].map(([v, l]) => `<option value="${v}" ${+SETTINGS.workers === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <span class="faint small">How many pictures are read and previewed at once. More is faster but uses more memory. Used after a restart.</span></div></div>
         ${tog('hwAccel', 'Use the graphics card to draw the window', 'Turn off if the window flickers or goes blank. Used after a restart.')}

@@ -1,5 +1,32 @@
 # Changes
 
+## v1.4.0
+
+**Finding new pictures and folders by themselves**
+- While the app is open, every set's folder is watched: new, changed and removed pictures show up on their own a moment after they settle. When the window comes back into focus, the tab you're on is checked again too.
+- A folder you added with folders inside it ("From a parent…" or dragged in) is remembered: a new folder of pictures that appears inside it becomes a set in the same tab. Folders you took off the list by hand aren't added back.
+- Adding a folder that's already a set checks it for new pictures straight away.
+
+**Sets that can't make anything are taken off the list**
+- A set whose folder is deleted or moved, or that has fewer than two pictures left, is taken off by itself (with a message and a line in the log). A folder on a drive that isn't connected is kept.
+- Folders with only one picture aren't added.
+
+**To do and Exported**
+- The set list has two tabs: To do and Exported. Exported sets move to Exported; a set that changes after it's exported moves back to To do. The set you're on stays put until you move on.
+
+**Exported pictures are never read back in**
+- Everything the app saves is marked inside the file, and any file named like a set's export (also with " (2)" and so on) is skipped, so an export is never added to its own set, in any tab.
+
+**Overlay**
+- Choose which close-ups are in the merge: each layer has a tick box (and Leave out / Put back on right-click). Left-out close-ups stay lined up, ready to put back.
+- The erase and restore brushes work like Photoshop's: Size, Hardness (how much of the brush is solid before the edge fades), Opacity (the most one stroke does) and Flow (how much each part of the stroke adds). The inner ring of the brush cursor shows the hardness.
+- The Area tool erases or restores what you draw round, with a soft edge and opacity.
+- The preview is exact: it uses the same mask code as the export, and a stroke paints into the real preview as you drag.
+- Much faster editing: only the new stroke is worked out, not the whole layer again, and undo keeps only the overlay instead of the whole set.
+
+**Freeform**
+- Leave a picture out of a set: right-click it in the source pictures strip (click a left-out one to put it back).
+
 ## v1.3.0
 
 The redesign, following the shared app standards.

@@ -505,6 +505,38 @@ ipcMain.handle('migrateCache', async () => {
 
 ipcMain.handle('logs:open', () => shell.openPath(logDir));
 
+// ---------- watching the sets' folders for new, changed or removed pictures and folders ----------
+// Parent folders are watched with everything inside them; other set folders on their own. Changes are
+// collected and sent to the window a moment after they stop, so copying 200 files is one check.
+const WATCH = new Map();
+let changed = new Set(), changedTimer = null;
+function noteChange(dir) {
+  changed.add(dir);
+  clearTimeout(changedTimer);
+  changedTimer = setTimeout(() => {
+    const list = [...changed]; changed = new Set();
+    if (win && !win.isDestroyed()) win.webContents.send('fs-changed', list);
+  }, 1500);
+}
+ipcMain.handle('watch', (e, { recursive = [], single = [] }) => {
+  const want = new Map([...recursive.map((p) => [p + '|r', { p, rec: true }]), ...single.map((p) => [p + '|s', { p, rec: false }])]);
+  for (const [k, w] of WATCH) if (!want.has(k)) { try { w.close(); } catch {} WATCH.delete(k); }
+  let failed = 0;
+  for (const [k, { p, rec }] of want) {
+    if (WATCH.has(k)) continue;
+    try {
+      const w = fs.watch(p, { recursive: rec, persistent: false }, (ev, name) => {
+        // the folder the change happened in (a new folder counts as a change in its parent too)
+        const full = name ? path.join(p, String(name)) : p;
+        noteChange(path.dirname(full)); noteChange(full);
+      });
+      w.on('error', () => { try { w.close(); } catch {} WATCH.delete(k); noteChange(p); });
+      WATCH.set(k, w);
+    } catch { failed++; }
+  }
+  return { watching: WATCH.size, failed };
+});
+
 // ---------- Look: appearance, fonts the owner adds, theme files ----------
 const FONT_EXT = ['.ttf', '.otf', '.woff', '.woff2'];
 const { describeFontFile } = require('./fontfile');
