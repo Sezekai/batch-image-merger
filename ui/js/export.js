@@ -75,6 +75,7 @@ async function runQueue() {
   EXQ.job = null; EXQ.queue = []; EXQ.cur = null; saveQueue();
   saveProject();
   drawAll();
+  updAfterQueue();
   if (one) toast(`Saved ${baseName(one.path)} · ${fmtPx(one.W, one.H)} · ${fmtBytes(one.bytes)}`, 'ok');
   else if (fail || skip) showResults();
 }

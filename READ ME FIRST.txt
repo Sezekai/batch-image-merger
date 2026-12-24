@@ -1,7 +1,7 @@
 Batch Image Merger
 ==================
 
-Unzip this into  E:\Pictures\Batch Image Merger  so that you get
+Unzip this into  E:\Pictures  so that you get
 
     E:\Pictures\Batch Image Merger\App\Batch Image Merger.exe
 
@@ -13,7 +13,8 @@ Where things live
     %LOCALAPPDATA%\Batch Image Merger
                 your sets, settings, presets, look, themes, fonts and logs.
 
-To update: close the app, then replace the App folder with the one from the new zip.
+To update: press Update in the app when it says there's a new version (or use Tether).
+By hand: close the app, then replace the App folder with the one from the new zip.
 Settings → Storage shows every place with its size, and can open, move or clear them.
 
 Press K in the app for the keyboard shortcuts.

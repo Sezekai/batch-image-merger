@@ -1,5 +1,17 @@
 # Changes
 
+## v1.5.0
+
+**This is the last version you need to install by hand.** From now on the app updates itself.
+
+- When there's a new version, the app says so a few seconds after it opens, and an **Update** chip appears in the status bar. Settings → About has **Check for updates** and **Update to X**. It checks again twice a day while it's open.
+- **Update** shows the version, its size and what's new, and asks first. The download runs in the status bar with a bar, %, MB done of MB total, speed, time elapsed and time left, and **Stop**.
+- The download is checked (exact size, GitHub's SHA-256 fingerprint, every file unzips, and it says the right version), then **Restart now** or **When I quit**. If an export is running, you can stop it or restart when it's done.
+- The app closes properly (jobs stopped, everything saved), the new version goes in place of the `App` folder, and the app opens again. Your sets, settings, look and cache aren't touched. If anything goes wrong, the old version is put back and the app says why the next time it opens. After an update: "Updated to X".
+- **Tether** can now update Batch Image Merger from your phone, and finds it by itself in **Found on this PC**.
+- `"Batch Image Merger.exe" --quit` asks the open app to close properly (it opens nothing if the app isn't open).
+- The release download is now `Batch-Image-Merger-vX.Y.Z-windows.zip`, holding `Batch Image Merger\App\`.
+
 ## v1.4.0
 
 **Finding new pictures and folders by themselves**

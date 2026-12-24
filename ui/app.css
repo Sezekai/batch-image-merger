@@ -518,3 +518,4 @@ body.light #paper { box-shadow: 0 8px 30px rgba(0, 0, 0, .18); }
 .bopt input[type=range] { width: 76px; }
 .bval { min-width: 38px; color: var(--sec); }
 .brushcur::after { content: ""; position: absolute; left: 50%; top: 50%; width: var(--hard, 70%); height: var(--hard, 70%); transform: translate(-50%, -50%); border-radius: 50%; border: 1px dashed rgba(255, 255, 255, .7); }
+#s-upd { border-color: color-mix(in oklab, var(--acc) 55%, var(--line)); background: var(--tint2); }

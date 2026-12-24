@@ -35,6 +35,7 @@ function drawSettings() {
 
       <div class="panel ssec"><div class="sh"><h3>About</h3></div>
         <div class="srow"><span class="lab">Version</span><div class="ctl">Batch Image Merger ${esc(INFO.version)}</div></div>
+        <div class="srow"><span class="lab">Updates</span><div class="ctl" id="updRow"></div></div>
         <div class="srow"><span class="lab">Logs</span><div class="ctl"><span class="mono faint">${esc(INFO.logDir)}</span><button class="sm" id="openLogs">${ic('folder')}Open logs folder</button><button class="sm" id="showLog">${ic('log')}Show the log</button></div></div>
       </div>
     </div></div>`;
@@ -50,6 +51,7 @@ function drawSettings() {
   $('#showLog').onclick = () => setLog(true);
   $$('[data-reset]', host).forEach((b) => (b.onclick = () => doReset(b.dataset.reset)));
   drawStorage();
+  updDraw();
 }
 async function restartOffer() {
   if (await confirmBox('Restart to use this?', 'The change is saved and is used the next time the app starts.', 'Restart now')) {
@@ -139,9 +141,13 @@ function drawBanners() {
   if (INFO.safeMode) out.push(`<div class="banner warn">${ic('shield')}<div class="t"><b>Safe mode.</b> <span>The last two runs didn’t close properly, so drawing with the graphics card is off for now.</span></div><button class="sm" data-b="safe">Turn it back on and restart</button><button class="quiet icon sm" data-b="hide-safe" title="Hide">${ic('x')}</button></div>`);
   if (INFO.cacheMissing) out.push(`<div class="banner warn">${ic('drive')}<div class="t"><b>The cache folder’s drive isn’t connected.</b> <span>${esc(INFO.cacheMissing.path)} is on ${esc(INFO.cacheMissing.drive)}. A temporary cache is used until it’s back.</span></div><button class="sm" data-b="retry">Retry</button><button class="sm" data-b="newplace">Choose a new place…</button></div>`);
   if (P.exportQueue && P.exportQueue.length && !EXQ.job) out.push(`<div class="banner">${ic('pause')}<div class="t"><b>An export didn’t finish.</b> <span>${P.exportQueue.length} set${P.exportQueue.length === 1 ? '' : 's'} still to do.</span></div><button class="sm primary" data-b="resume">Carry on</button><button class="sm" data-b="forget">Forget it</button></div>`);
+  const ub = typeof updBanner === 'function' ? updBanner() : '';
+  if (ub) out.unshift(ub);
   host.innerHTML = out.join('');
   $$('[data-b]', host).forEach((b) => (b.onclick = async () => {
     const a = b.dataset.b;
+    if (a === 'upd') updStart();
+    if (a === 'upd-later') { UPD.hidden = UPD.rel && UPD.rel.version; drawBanners(); }
     if (a === 'safe') api.relaunch({ leaveSafeMode: true });
     if (a === 'hide-safe') { INFO.safeMode = false; drawBanners(); }
     if (a === 'retry') storageAct('cache', 'retry');

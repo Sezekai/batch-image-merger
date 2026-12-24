@@ -10,9 +10,9 @@ Each folder with two or more pictures is a **set**. The folders are watched whil
 
 ## Install and update
 
-1. Download `Batch-Image-Merger-vX.Y.Z.zip` from the [latest release](../../releases/latest).
-2. Unzip it into `E:\Pictures\Batch Image Merger`, so the program is at `E:\Pictures\Batch Image Merger\App\Batch Image Merger.exe`.
-3. To update, close the app and replace the `App` folder with the new one. Nothing else is touched.
+- **Update:** when there's a new version, press **Update** (in the status bar, or Settings → About). The app downloads it, checks it, closes, swaps it in and opens again. Tether can do the same from your phone.
+- **First install, or by hand:** download `Batch-Image-Merger-vX.Y.Z-windows.zip` from the [latest release](../../releases/latest) and unzip it into `E:\Pictures`, so the program is at `E:\Pictures\Batch Image Merger\App\Batch Image Merger.exe`. To update by hand, close the app and replace the `App` folder. Nothing else is touched.
+- Updates follow app-standards `updates/UPDATES.md` (kit 1): `app/app-updater.js`, `tools/updates/apply-update.ps1` and `tools/updates/test-update.ps1` are the kit's files, unchanged. `App\app-info.json` tells the updater and Tether which repo and program this is. `--quit` closes a running copy properly.
 
 ## Where things live
 

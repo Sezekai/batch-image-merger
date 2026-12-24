@@ -18,8 +18,14 @@ const APP_NAME = 'Batch Image Merger';
 app.setName(APP_NAME);
 
 // ---------- one window only ----------
+// A second start brings the running window forward. "--quit" asks the running copy to close properly
+// (used by updates and Tether); with nothing running it just exits, without opening anything.
 const SELFTEST = process.argv.includes('--selftest') || process.env.BIM_SELFTEST === '1';
+const QUIT = process.argv.includes('--quit');
+const UPD_TEST = process.argv.includes('--selftest-update');
+const UPD_DONE = process.argv.includes('--selftest-update-done');
 if (!SELFTEST && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+if (QUIT) { app.quit(); process.exit(0); }
 
 // ---------- folders ----------
 const LOCAL = process.env.LOCALAPPDATA || app.getPath('appData');
@@ -35,6 +41,33 @@ let dataDir = homeData;
   }
 }
 app.setPath('userData', path.join(dataDir, 'shell'));
+
+// ---------- updates (app-standards updates/UPDATES.md, kit 1) ----------
+const { AppUpdater } = require('./app-updater');
+const UPD_CURRENT = process.env.BIM_PRETEND_VERSION || (UPD_TEST ? '0.0.1' : app.isPackaged ? app.getVersion() : 'dev');
+const updater = new AppUpdater({ appName: APP_NAME, repo: 'Sezekai/batch-image-merger', current: UPD_CURRENT, api: process.env.BIM_UPDATE_API || undefined,
+  log: (m) => { try { logLine(m); } catch { console.log(m); } } });
+// Test hooks for the CI update test (tools/updates/test-update.ps1)
+if (UPD_DONE) {
+  fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'logs', 'update-selftest.txt'), `UPDATED ${app.getVersion()}\n`);
+  app.exit(0);
+  return;
+}
+if (UPD_TEST) {
+  (async () => {
+    let step = 2;
+    try {
+      const r = await updater.check();
+      if (!r.newer) throw new Error(`${r.version} isn't newer than ${UPD_CURRENT}`);
+      step = 3; await updater.download(r);
+      step = 4; updater.install({ restart: true, restartArgs: '--selftest-update-done' });
+      console.log('UPDATE SELFTEST: installing ' + r.version);
+      app.exit(0);
+    } catch (e) { console.log('UPDATE SELFTEST FAILED at step ' + step + ': ' + e.message); app.exit(step); }
+  })();
+  return;
+}
 
 function findRoot() {
   if (process.env.BIM_ROOT) return process.env.BIM_ROOT;
@@ -235,7 +268,19 @@ function createWindow() {
   });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
 }
-app.on('second-instance', () => {
+let quitting = false;
+// close properly: the window stops or finishes its jobs and saves, then says it's done (quit-ready)
+function quitProperly(why) {
+  if (quitting) return;
+  quitting = true;
+  logLine(why);
+  if (!win || win.isDestroyed()) { app.quit(); return; }
+  win.webContents.send('quit-request');
+  setTimeout(() => app.quit(), 20000); // if the window doesn't answer, quit anyway
+}
+ipcMain.on('quit-ready', () => { logLine('The window is ready to close'); app.quit(); });
+app.on('second-instance', (e, argv) => {
+  if (argv.includes('--quit')) { quitProperly('Asked to close (--quit)'); return; }
   if (!win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
@@ -254,6 +299,9 @@ app.whenReady().then(() => {
   if (SELFTEST) selfTest();
 });
 app.on('window-all-closed', () => { uiEngine.dead = exEngine.dead = true; app.quit(); });
+app.on('before-quit', () => {
+  if (installOnQuit && !installed) { installed = true; try { updater.install({ restart: false }); } catch (e) { logLine(`Couldn't start the update: ${e.message}`, 'e'); } }
+});
 app.on('will-quit', () => { try { fs.writeFileSync(sessionFile, JSON.stringify({ running: false, unclean: 0 })); } catch {} logLine('Closed'); });
 
 // --selftest: open the real window, wait for it to finish starting, save a screenshot and the log, then quit.
@@ -504,6 +552,27 @@ ipcMain.handle('migrateCache', async () => {
 });
 
 ipcMain.handle('logs:open', () => shell.openPath(logDir));
+
+// ---------- updates: check, download (with progress), install ----------
+let installOnQuit = false, installed = false;
+const lastUpdateResult = (() => { try { const j = JSON.parse(fs.readFileSync(path.join(updater.work, 'result.json'), 'utf8').replace(/^\uFEFF/, '')); return { ok: j.ok === true, message: String(j.message || '') }; } catch { return null; } })();
+ipcMain.handle('update:info', () => ({ current: UPD_CURRENT, cant: updater.cantUpdate(), last: lastUpdateResult, ready: updater.readyVersion }));
+ipcMain.handle('update:check', async () => ({ ...(await updater.check()), cant: updater.cantUpdate() }));
+ipcMain.handle('update:download', async (e, r) => {
+  doing = `downloading update ${r.version}`;
+  try {
+    await updater.download(r, () => { if (win && !win.isDestroyed()) win.webContents.send('update-progress', updater.status()); });
+    return { ok: true };
+  } finally { doing = 'nothing'; }
+});
+ipcMain.handle('update:cancel', () => updater.cancel());
+// restart now: the window has already finished its jobs and saved
+ipcMain.handle('update:install', (e, { restart }) => {
+  if (restart) { installed = true; updater.install({ restart: true }); setTimeout(() => app.quit(), 100); return { ok: true }; }
+  installOnQuit = true; logLine(`Update ${updater.readyVersion} goes in when the app closes.`);
+  return { ok: true };
+});
+ipcMain.handle('update:finish', () => (UPD_CURRENT === 'dev' ? null : updater.finishOnStart()));
 
 // ---------- watching the sets' folders for new, changed or removed pictures and folders ----------
 // Parent folders are watched with everything inside them; other set folders on their own. Changes are

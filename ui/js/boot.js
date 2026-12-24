@@ -272,6 +272,7 @@ function applySizes() { document.documentElement.style.setProperty('--setsw', UI
     catch (e) { job.finish({ state: 'error', message: e.message }); }
   }
   // check every folder for changes in the background
+  updOnStart();
   await inferRoots().catch((e) => log(`Couldn’t check the parent folders: ${e.message}`, 'w'));
   watchFolders();
   if (SETTINGS.checkOnStart !== false && P.sets.length) await rescanAll();

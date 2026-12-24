@@ -1,4 +1,5 @@
-# Every push to main: install, test, build, self-test the packaged app, then publish a numbered release.
+# Every push to main: install, test, build, self-test the packaged app, test updating it from inside
+# the app (and --quit), then publish a numbered release.
 # If any step fails, nothing is published. The version comes from package.json; a version that is
 # already released is not published again (raise the version to publish).
 name: Build and release
@@ -37,12 +38,18 @@ jobs:
         run: |
           $st = Join-Path $env:RUNNER_TEMP 'selftest'
           $env:BIM_DATA = "$st\data"; $env:BIM_ROOT = "$st\root"; $env:BIM_SELFTEST_OUT = "$st\out"
-          $p = Start-Process -FilePath 'dist\App\Batch Image Merger.exe' -ArgumentList '--selftest' -PassThru -Wait
+          $p = Start-Process -FilePath 'dist\Batch Image Merger\App\Batch Image Merger.exe' -ArgumentList '--selftest' -PassThru -Wait
           Write-Host "Exit code: $($p.ExitCode)"
           if (Test-Path "$st\out\result.json") { Get-Content "$st\out\result.json" } else { Write-Host 'No result was written' }
           if (Test-Path "$st\out\run-log.txt") { Get-Content "$st\out\run-log.txt" }
           if ($p.ExitCode -ne 0) { exit 1 }
           Copy-Item "$st\out\window.png" 'dist\selftest-window.png'
+      - name: Test updating from inside the app, and --quit
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $v = node -p "require('./package.json').version"
+          ./tools/updates/test-update.ps1 -Package "dist\Batch Image Merger" -Zip "dist\Batch-Image-Merger-v$v-windows.zip" -Version $v -Exe "Batch Image Merger.exe" -Prefix "BIM"
       - name: Publish the release
         shell: bash
         env:
@@ -51,4 +58,4 @@ jobs:
           V="v$(node -p "require('./package.json').version")"
           if gh release view "$V" >/dev/null 2>&1; then echo "$V is already released. Raise the version in package.json to publish a new one."; exit 0; fi
           node -e "const s=require('fs').readFileSync('CHANGES.md','utf8');const m=s.split(/^## /m).find(x=>x.startsWith(process.argv[1]));console.log(m?m.split('\n').slice(1).join('\n').trim():'See CHANGES.md.')" "$V" > notes.md
-          gh release create "$V" "dist/Batch-Image-Merger-$V.zip" "dist/selftest-window.png" --title "$V" --notes-file notes.md --target "$GITHUB_SHA"
+          gh release create "$V" "dist/Batch-Image-Merger-$V-windows.zip" "dist/selftest-window.png" --title "$V" --notes-file notes.md --target "$GITHUB_SHA"
