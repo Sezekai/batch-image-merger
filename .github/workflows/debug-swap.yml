@@ -7,10 +7,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: PowerShell from Node, detached (the kit) and not
+      - name: PowerShell from Node
         shell: pwsh
         run: |
-          node tests/debug-spawn.js detached
-          node tests/debug-spawn.js attached
+          foreach ($m in 'detached','attached') { foreach ($w in 'wait','exit') { node tests/debug-spawn.js $m $w } }
           Start-Sleep 12
-          foreach ($m in 'detached','attached') { $f = "$env:RUNNER_TEMP\spawn-$m.txt"; if (Test-Path $f) { Write-Host "$m : $(Get-Content $f)" } else { Write-Host "$m : DID NOT RUN" } }
+          Get-ChildItem $env:RUNNER_TEMP -Filter 'spawn-*' | ForEach-Object { Write-Host "RAN: $($_.Name)" }
+          Write-Host "done"
