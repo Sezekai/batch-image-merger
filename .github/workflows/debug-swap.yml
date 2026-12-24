@@ -7,10 +7,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: PowerShell from Node
+      - name: PowerShell from Node through cmd start, parent exits at once
         shell: pwsh
         run: |
-          foreach ($m in 'detached','attached') { foreach ($w in 'wait','exit') { node tests/debug-spawn.js $m $w } }
-          Start-Sleep 12
-          Get-ChildItem $env:RUNNER_TEMP -Filter 'spawn-*' | ForEach-Object { Write-Host "RAN: $($_.Name)" }
-          Write-Host "done"
+          node tests/debug-spawn.js start
+          node tests/debug-spawn.js startnodetach
+          Start-Sleep 15
+          foreach ($m in 'start','startnodetach') { if (Test-Path "$env:RUNNER_TEMP\spawn-$m.txt") { Write-Host "RESULT $m ran" } else { Write-Host "RESULT $m DID NOT RUN" } }
