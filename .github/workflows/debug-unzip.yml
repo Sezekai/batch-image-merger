@@ -6,29 +6,17 @@ jobs:
   t:
     runs-on: windows-latest
     steps:
-      - name: Try Expand-Archive in different ways
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node build.js
+      - name: Unzip the real zip the way the app does
         shell: pwsh
         run: |
-          $d = Join-Path $env:RUNNER_TEMP 'z'; New-Item -ItemType Directory -Force "$d\src\Batch Image Merger\App\resources\app" | Out-Null
-          Set-Content "$d\src\Batch Image Merger\App\app-info.json" '{"version":"1"}'; Set-Content "$d\src\Batch Image Merger\App\resources\app\x.js" 'x'
-          Push-Location "$d\src"; 7z a -tzip -mx=7 "$d\seven.zip" "Batch Image Merger" | Out-Null; Pop-Location
-          Compress-Archive -Path "$d\src\Batch Image Merger" -DestinationPath "$d\ps.zip"
-          Write-Host "PSModulePath: $env:PSModulePath"
-          foreach ($z in 'seven','ps') {
-            foreach ($mode in 'inherit','clean') {
-              $out = "$d\out-$z-$mode"
-              $cmd = "Expand-Archive -LiteralPath '$d\$z.zip' -DestinationPath '$out' -Force"
-              if ($mode -eq 'clean') { $env:PSModulePath = '' } 
-              $o = & powershell.exe -NoProfile -NonInteractive -Command $cmd 2>&1
-              $code = $LASTEXITCODE
-              if ($mode -eq 'clean') { $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath','Machine') }
-              $n = (Get-ChildItem $out -Recurse -File -ErrorAction SilentlyContinue).Count
-              Write-Host "$z / $mode : exit $code, files $n"; if ($o) { Write-Host ($o | Out-String) }
-            }
-          }
-      - name: Same from Node (like the app)
-        shell: pwsh
-        run: |
-          $d = Join-Path $env:RUNNER_TEMP 'z'
-          node -e "const r=require('child_process').spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command','Expand-Archive -LiteralPath ''$d\seven.zip'' -DestinationPath ''$d\node-out'' -Force'],{windowsHide:true});console.log('status',r.status,'stderr',String(r.stderr).slice(0,1500),'stdout',String(r.stdout).slice(0,500))"
-          Write-Host "files: $((Get-ChildItem "$d\node-out" -Recurse -File -ErrorAction SilentlyContinue).Count)"
+          $v = node -p "require('./package.json').version"
+          node tests/debug-unzip.js "$PWD\dist\Batch-Image-Merger-v$v-windows.zip" "$env:RUNNER_TEMP\real-out"
+          7z l "dist\Batch-Image-Merger-v$v-windows.zip" | Select-Object -First 25
+          7z l "dist\Batch-Image-Merger-v$v-windows.zip" | Select-Object -Last 5
