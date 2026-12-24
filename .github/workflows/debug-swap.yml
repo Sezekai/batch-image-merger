@@ -1,0 +1,28 @@
+name: debug swap
+on:
+  push:
+    branches: [debug-swap]
+jobs:
+  t:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node build.js
+      - name: Update test with a logging PowerShell
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $env:APP_UPDATER_POWERSHELL = "$PWD\tests\ps-wrap.cmd"
+          $v = node -p "require('./package.json').version"
+          ./tools/updates/test-update.ps1 -Package "dist\Batch Image Merger" -Zip "dist\Batch-Image-Merger-v$v-windows.zip" -Version $v -Exe "Batch Image Merger.exe" -Prefix "BIM" -QuitArg ''
+      - name: What happened
+        shell: pwsh
+        run: |
+          Write-Host '--- ps-wrap.log'; Get-Content "$env:RUNNER_TEMP\ps-wrap.log" -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:RUNNER_TEMP\update-test\Batch Image Merger" -Force -Recurse -Depth 1 | Select-Object FullName | Format-Table -AutoSize | Out-String -Width 300
+          Get-ChildItem "$env:RUNNER_TEMP\update-test\data\logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName -Tail 20 }
