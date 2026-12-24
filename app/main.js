@@ -66,7 +66,13 @@ if (UPD_TEST) {
       app.exit(0);
     } catch (e) {
       // the CI test prints the logs folder, so the reason shows up there
-      const msg = 'Update selftest FAILED at step ' + step + ': ' + e.message;
+      let msg = 'Update selftest FAILED at step ' + step + ': ' + e.message;
+      // what was unpacked, to see why
+      const tree = [];
+      const walk = (d, depth) => { let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (er) { tree.push('update listing error ' + d + ': ' + er.message); return; }
+        for (const x of ents.slice(0, 12)) { tree.push('update  ' + '  '.repeat(depth) + x.name + (x.isDirectory() ? '/' : '')); if (x.isDirectory() && depth < 3) walk(path.join(d, x.name), depth + 1); } };
+      walk(updater.work, 0);
+      msg += '\n' + tree.join('\n');
       console.log(msg);
       try { fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true }); fs.writeFileSync(path.join(dataDir, 'logs', 'update-selftest.txt'), msg + '\n'); } catch {}
       app.exit(step);
