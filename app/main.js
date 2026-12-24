@@ -64,7 +64,13 @@ if (UPD_TEST) {
       step = 4; updater.install({ restart: true, restartArgs: '--selftest-update-done' });
       console.log('UPDATE SELFTEST: installing ' + r.version);
       app.exit(0);
-    } catch (e) { console.log('UPDATE SELFTEST FAILED at step ' + step + ': ' + e.message); app.exit(step); }
+    } catch (e) {
+      // the CI test prints the logs folder, so the reason shows up there
+      const msg = 'Update selftest FAILED at step ' + step + ': ' + e.message;
+      console.log(msg);
+      try { fs.mkdirSync(path.join(dataDir, 'logs'), { recursive: true }); fs.writeFileSync(path.join(dataDir, 'logs', 'update-selftest.txt'), msg + '\n'); } catch {}
+      app.exit(step);
+    }
   })();
   return;
 }
