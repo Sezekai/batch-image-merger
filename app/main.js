@@ -43,6 +43,11 @@ let dataDir = homeData;
 app.setPath('userData', path.join(dataDir, 'shell'));
 
 // ---------- updates (app-standards updates/UPDATES.md, kit 1) ----------
+// Windows PowerShell 5.1 started from PowerShell 7 inherits 7's module path, loads 7's Archive module, and then
+// Expand-Archive fails without saying so ("Cannot find an overload for ExtractToDirectory"). That happens when
+// this app is started from a PowerShell 7 window, and in the CI update test. PowerShell started from here gets
+// its own default module path instead.
+delete process.env.PSModulePath;
 const { AppUpdater } = require('./app-updater');
 const UPD_CURRENT = process.env.BIM_PRETEND_VERSION || (UPD_TEST ? '0.0.1' : app.isPackaged ? app.getVersion() : 'dev');
 const updater = new AppUpdater({ appName: APP_NAME, repo: 'Sezekai/batch-image-merger', current: UPD_CURRENT, api: process.env.BIM_UPDATE_API || undefined,
