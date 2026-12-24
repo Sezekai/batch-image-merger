@@ -71,7 +71,8 @@ async function updRestart() {
     if (!stop) { UPD.afterExport = true; toast('The app restarts to update when the export finishes.'); return; }
   }
   await prepareQuit();
-  await api.update.install({ restart: true });
+  const r = await api.update.install({ restart: true });
+  if (r && !r.ok) toast(`The update couldn’t start: ${r.error}`, 'err');
 }
 function updAfterQueue() { if (UPD.afterExport && UPD.ready) { UPD.afterExport = false; updRestart(); } }
 

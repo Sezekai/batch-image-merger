@@ -42,12 +42,7 @@ let dataDir = homeData;
 }
 app.setPath('userData', path.join(dataDir, 'shell'));
 
-// ---------- updates (app-standards updates/UPDATES.md, kit 1) ----------
-// Windows PowerShell 5.1 started from PowerShell 7 inherits 7's module path, loads 7's Archive module, and then
-// Expand-Archive fails without saying so ("Cannot find an overload for ExtractToDirectory"). That happens when
-// this app is started from a PowerShell 7 window, and in the CI update test. PowerShell started from here gets
-// its own default module path instead.
-delete process.env.PSModulePath;
+// ---------- updates (app-standards updates/UPDATES.md, kit 1.2) ----------
 const { AppUpdater } = require('./app-updater');
 const UPD_CURRENT = process.env.BIM_PRETEND_VERSION || (UPD_TEST ? '0.0.1' : app.isPackaged ? app.getVersion() : 'dev');
 const updater = new AppUpdater({ appName: APP_NAME, repo: 'Sezekai/batch-image-merger', current: UPD_CURRENT, api: process.env.BIM_UPDATE_API || undefined,
@@ -585,7 +580,10 @@ ipcMain.handle('update:download', async (e, r) => {
 ipcMain.handle('update:cancel', () => updater.cancel());
 // restart now: the window has already finished its jobs and saved
 ipcMain.handle('update:install', (e, { restart }) => {
-  if (restart) { installed = true; updater.install({ restart: true }); setTimeout(() => app.quit(), 100); return { ok: true }; }
+  if (restart) {
+    try { updater.install({ restart: true }); } catch (err) { logLine(`Couldn't start the update: ${err.message}`, 'e'); return { ok: false, error: err.message }; }
+    installed = true; setTimeout(() => app.quit(), 100); return { ok: true };
+  }
   installOnQuit = true; logLine(`Update ${updater.readyVersion} goes in when the app closes.`);
   return { ok: true };
 });
